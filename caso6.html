@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Monedas correlacionadas a distancia</title>
+<style>
+/* ============================================================
+   ESTILOS (CSS)
+   Aqui solo se define como se ve la pagina: colores, tamanos,
+   bordes y las animaciones. No hay logica del programa aqui.
+   ============================================================ */
+
+/* Estilo general de toda la pagina */
+body{
+  font-family: Arial, sans-serif; /* fuente basica, la misma de siempre */
+  background: white;
+  color: black;
+  margin: 20px;
+}
+
+h1{
+  font-size: 22px;
+  margin-bottom: 5px;
+}
+
+p{
+  font-size: 14px;
+}
+
+/* Botones que sirven para cambiar entre "Parte 1" y "Parte 2" */
+.tabs{
+  margin: 15px 0;
+}
+.tabs button{
+  padding: 8px 14px;
+  margin-right: 5px;
+  font-size: 14px;
+  cursor: pointer;
+}
+/* Este estilo se le pone al boton de la pestana que esta activa */
+.tabs button.active{
+  font-weight: bold;
+  background: #ddd;
+}
+
+/* Cada "Parte" (clasica y cuantica) esta dentro de un panel.
+   Por defecto los paneles estan ocultos (display:none) y solo
+   se muestra el que tiene la clase "active" */
+.panel{
+  display: none;
+  border: 1px solid black;
+  padding: 15px;
+  margin-top: 10px;
+}
+.panel.active{
+  display: block;
+}
+
+/* "stage" es el area donde se dibujan los dos circulos y la linea */
+.stage{
+  position: relative;
+  height: 180px;
+  margin-bottom: 15px;
+}
+.stage svg{
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Posicion de cada servidor dentro del stage: uno a la izquierda
+   (clase "a") y otro a la derecha (clase "b") */
+.node{
+  position: absolute;
+  top: 50%;
+  width: 110px;
+  transform: translateY(-50%);
+  text-align: center;
+}
+.node.a{ left: 5%; }
+.node.b{ right: 5%; }
+
+.node-label{
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+
+/* Estilo del circulo cuando todavia no se ha medido (valor "?") */
+.circle{
+  width: 90px;
+  height: 90px;
+  margin: 0 auto;
+  border-radius: 50%;
+  background: lightgray;
+  border: 2px solid black;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+  font-weight: bold;
+  color: black;
+}
+/* Cuando el resultado de la medicion es 0, el circulo se pinta rojo */
+.circle.val-0{
+  background: red;
+  color: white;
+}
+/* Cuando el resultado de la medicion es 1, el circulo se pinta azul */
+.circle.val-1{
+  background: blue;
+  color: white;
+}
+/* Borde dorado y mas grueso: es el "destello" que marca el instante
+   exacto en el que se mide (para que se note la simultaneidad) */
+.circle.flash{
+  border-color: gold;
+  border-width: 4px;
+}
+
+/* Animacion de "girar" la moneda: el circulo se encoge y se agranda
+   muy rapido, como si estuviera parpadeando */
+@keyframes spin{
+  0%,100%{ transform: scale(1); }
+  50%{ transform: scale(0.9); }
+}
+.circle.spinning{
+  animation: spin 0.12s linear infinite;
+}
+
+/* Linea punteada que representa el entrelazamiento cuantico */
+.link-dash{
+  stroke: gray;
+  stroke-width: 2;
+  stroke-dasharray: 6 6; /* esto hace que la linea se vea punteada */
+}
+/* Cuando se mide, la linea se oculta (representa que la
+   correlacion "ya se uso" / colapso) */
+.link-dash.hidden{
+  opacity: 0;
+}
+
+/* Botones de accion: lanzar, ejecutar 20/100/300 veces, reiniciar */
+.controls{
+  margin-bottom: 12px;
+}
+.controls button{
+  padding: 6px 10px;
+  margin-right: 6px;
+  margin-bottom: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* Caja donde se muestran los contadores y el historial de intentos */
+.results{
+  border: 1px solid black;
+  padding: 10px;
+  font-size: 14px;
+}
+.log{
+  margin-top: 8px;
+}
+/* Cada intento se muestra como un cuadrito chico: "S" si coincidieron
+   los dos servidores, "N" si no coincidieron */
+.log span{
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  text-align: center;
+  font-size: 11px;
+  margin-right: 3px;
+  margin-bottom: 3px;
+  border: 1px solid black;
+}
+.log span.ok{ background: lightgreen; }
+.log span.bad{ background: salmon; }
+
+/* Nota de aclaracion: para que no quede la idea equivocada de que
+   esto envia informacion mas rapido que la luz */
+.aviso{
+  border: 2px solid black;
+  background: #fff8dc;
+  padding: 10px;
+  margin-top: 10px;
+  font-size: 13px;
+}
+.aviso strong{
+  display: block;
+  margin-bottom: 4px;
+}
+</style>
+</head>
+<body>
+
+<h1>Monedas correlacionadas a distancia</h1>
+<p>Dos servidores separados necesitan tomar la misma decision sin comunicarse en el momento.</p>
+
+<!-- Botones para cambiar entre la Parte 1 (clasica) y la Parte 2 (cuantica).
+     El atributo data-tab guarda el nombre del panel que le corresponde
+     a cada boton, y el JavaScript lo usa para saber cual mostrar. -->
+<div class="tabs">
+  <button class="active" data-tab="classic">Parte 1 - Clasica</button>
+  <button data-tab="quantum">Parte 2 - Cuantica</button>
+</div>
+
+<!-- ============================================================
+     PARTE 1: SIMULACION CLASICA (dos bits independientes)
+     ============================================================ -->
+<div class="panel active" id="panel-classic">
+  <p>Cada servidor lanza su propia moneda con su propio Math.random(), por separado.</p>
+
+  <div class="stage">
+    <!-- SVG con la linea que conecta a los dos servidores.
+         En esta parte es solo decorativa (no representa entrelazamiento) -->
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+      <line x1="18" y1="50" x2="82" y2="50" class="link-dash"/>
+    </svg>
+
+    <!-- Circulo del Servidor A -->
+    <div class="node a">
+      <div class="node-label">Servidor A</div>
+      <div class="circle" id="c-circle-a">?</div>
+    </div>
+
+    <!-- Circulo del Servidor B -->
+    <div class="node b">
+      <div class="node-label">Servidor B</div>
+      <div class="circle" id="c-circle-b">?</div>
+    </div>
+  </div>
+
+  <!-- Botones que ejecutan las funciones de JavaScript -->
+  <div class="controls">
+    <button id="c-single">Lanzar una vez</button>
+    <button id="c-run20">Ejecutar 20 veces</button>
+    <button id="c-run100">Ejecutar 100 veces</button>
+    <button id="c-run300">Ejecutar 300 veces</button>
+    <button id="c-reset">Reiniciar contador</button>
+  </div>
+
+  <!-- Aqui se muestran los resultados: cuantas veces coincidieron
+       los dos servidores y el historial de cada intento -->
+  <div class="results">
+    Coincidencias: <span id="c-count">0 / 0</span> &nbsp;|&nbsp;
+    Porcentaje: <span id="c-pct">-</span>
+    <div class="log" id="c-log"></div>
+  </div>
+</div>
+
+<!-- ============================================================
+     PARTE 2: SIMULACION CUANTICA (qubits entrelazados)
+     ============================================================ -->
+<div class="panel" id="panel-quantum">
+  <p>Antes de medir, la linea punteada representa el entrelazamiento. Al medir se genera un solo numero aleatorio y los dos circulos cambian de color al mismo tiempo.</p>
+
+  <div class="stage">
+    <!-- Esta linea SI representa el entrelazamiento: se ve punteada
+         antes de medir y desaparece justo cuando se mide -->
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+      <line x1="18" y1="50" x2="82" y2="50" class="link-dash" id="q-line"/>
+    </svg>
+
+    <div class="node a">
+      <div class="node-label">Servidor A</div>
+      <div class="circle" id="q-circle-a">?</div>
+    </div>
+    <div class="node b">
+      <div class="node-label">Servidor B</div>
+      <div class="circle" id="q-circle-b">?</div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button id="q-single">Medir</button>
+    <button id="q-run20">Ejecutar 20 veces</button>
+    <button id="q-run100">Ejecutar 100 veces</button>
+    <button id="q-run300">Ejecutar 300 veces</button>
+    <button id="q-reset">Reiniciar contador</button>
+  </div>
+
+  <div class="results">
+    Coincidencias: <span id="q-count">0 / 0</span> &nbsp;|&nbsp;
+    Porcentaje: <span id="q-pct">-</span>
+    <div class="log" id="q-log"></div>
+  </div>
+
+  <!-- ============================================================
+       ENTREGABLE: nota de aclaracion obligatoria.
+       Se deja bien visible, junto al resultado, para que no quede
+       la idea erronea de que esto transmite informacion mas rapido
+       que la luz.
+       ============================================================ -->
+  <div class="aviso">
+    <strong>Nota importante:</strong>
+    Esta correlacion NO permite enviar informacion mas rapido que la luz.
+    Ningun servidor puede "avisarle" nada al otro con esto: ambos ya
+    comparten el mismo valor desde antes de medir, por eso coinciden
+    siempre. Es solo una analogia visual del fenomeno del entrelazamiento
+    cuantico, no un metodo real de comunicacion instantanea.
+  </div>
+</div>
+
+<script>
+/* ============================================================
+   LOGICA DEL PROGRAMA (JavaScript)
+   Aqui se generan los numeros aleatorios, se controlan las
+   animaciones y se actualizan los contadores.
+   ============================================================ */
+
+// Funcion auxiliar: "pausa" el codigo durante X milisegundos.
+// Se usa junto con await para poder hacer animaciones paso a paso.
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// Desactiva o activa todos los botones de una parte (para que el
+// usuario no pueda darle click varias veces mientras esta animando)
+function setButtonsDisabled(prefix, disabled){
+  document.getElementById(prefix+'-single').disabled = disabled;
+  document.getElementById(prefix+'-run20').disabled = disabled;
+  document.getElementById(prefix+'-run100').disabled = disabled;
+  document.getElementById(prefix+'-run300').disabled = disabled;
+  document.getElementById(prefix+'-reset').disabled = disabled;
+}
+
+// ---------- CONTROL DE PESTANAS (TABS) ----------
+// Cuando se le da click a un boton de pestana, se oculta el panel
+// que estaba activo y se muestra el panel que corresponde al boton.
+document.querySelectorAll('.tabs button').forEach(tab=>{
+  tab.addEventListener('click', ()=>{
+    document.querySelectorAll('.tabs button').forEach(t=>t.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('panel-'+tab.dataset.tab).classList.add('active');
+  });
+});
+
+// ================================================================
+// PARTE 1: CLASICA
+// ================================================================
+
+// Referencias a los elementos HTML que vamos a modificar
+const cCircleA = document.getElementById('c-circle-a');
+const cCircleB = document.getElementById('c-circle-b');
+const cCount = document.getElementById('c-count');
+const cPct = document.getElementById('c-pct');
+const cLog = document.getElementById('c-log');
+
+// Variables que llevan la cuenta de coincidencias y de intentos totales
+let cMatches = 0, cTotal = 0;
+
+// Le pone al circulo el color y el numero que le corresponde (0 o 1)
+function paintCircle(el, val){
+  el.classList.remove('val-0','val-1');
+  el.classList.add('val-'+val);
+  el.textContent = val;
+}
+
+// Regresa el circulo a su estado inicial (gris, con "?")
+function resetCircle(el){
+  el.classList.remove('val-0','val-1','spinning','flash');
+  el.textContent = '?';
+}
+
+// Esta funcion hace UN lanzamiento completo de la parte clasica.
+// "fast" sirve para hacer la animacion mas corta cuando se ejecutan
+// muchos intentos seguidos (100 o 300), para que no tarde tanto.
+async function classicTrial(fast=false){
+  resetCircle(cCircleA);
+  resetCircle(cCircleB);
+  cCircleA.classList.add('spinning');
+  cCircleB.classList.add('spinning');
+
+  // Animacion de "girar la moneda": mientras gira, se le van poniendo
+  // numeros al azar solo para que se vea que esta "lanzandose".
+  // Estos numeros de aqui NO son el resultado final, es solo la animacion.
+  const flickerTimer = setInterval(()=>{
+    cCircleA.textContent = Math.random()<0.5?0:1;
+    cCircleB.textContent = Math.random()<0.5?0:1;
+  }, fast ? 30 : 90);
+  await sleep(fast ? 90 : 650);
+  clearInterval(flickerTimer);
+
+  cCircleA.classList.remove('spinning');
+  cCircleB.classList.remove('spinning');
+
+  // ---- AQUI ESTA LO IMPORTANTE DE LA PARTE 1 ----
+  // Se generan DOS numeros aleatorios INDEPENDIENTES, uno para cada
+  // servidor. No tienen ninguna relacion entre si.
+  const valA = Math.random() < 0.5 ? 0 : 1;
+  const valB = Math.random() < 0.5 ? 0 : 1;
+  paintCircle(cCircleA, valA);
+  paintCircle(cCircleB, valB);
+
+  // Se compara si los dos valores fueron iguales y se actualiza el contador
+  cTotal++;
+  const match = valA === valB;
+  if(match) cMatches++;
+  cCount.textContent = `${cMatches} / ${cTotal}`;
+  cPct.textContent = Math.round((cMatches/cTotal)*100) + '%';
+
+  // Se agrega un cuadrito al historial: "S" (si coincidio) o "N" (no coincidio)
+  const dot = document.createElement('span');
+  dot.className = match ? 'ok' : 'bad';
+  dot.textContent = match ? 'S' : 'N';
+  cLog.appendChild(dot);
+}
+
+// Boton "Lanzar una vez": hace un solo intento
+document.getElementById('c-single').addEventListener('click', async ()=>{
+  setButtonsDisabled('c', true);
+  await classicTrial();
+  setButtonsDisabled('c', false);
+});
+
+// Funcion que repite el intento "n" veces seguidas (20, 100 o 300)
+async function runClassicTrials(n, fast){
+  setButtonsDisabled('c', true);
+  for(let i=0;i<n;i++){
+    await classicTrial(fast);
+    await sleep(fast ? 15 : 120); // pequena pausa entre cada intento
+  }
+  setButtonsDisabled('c', false);
+}
+
+document.getElementById('c-run20').addEventListener('click', ()=> runClassicTrials(20, false));
+document.getElementById('c-run100').addEventListener('click', ()=> runClassicTrials(100, true));
+document.getElementById('c-run300').addEventListener('click', ()=> runClassicTrials(300, true));
+
+// Boton "Reiniciar contador": pone todo en ceros otra vez
+document.getElementById('c-reset').addEventListener('click', ()=>{
+  cMatches = 0; cTotal = 0;
+  cCount.textContent = '0 / 0';
+  cPct.textContent = '-';
+  cLog.innerHTML = '';
+  resetCircle(cCircleA);
+  resetCircle(cCircleB);
+});
+
+// ================================================================
+// PARTE 2: CUANTICA
+// ================================================================
+
+const qCircleA = document.getElementById('q-circle-a');
+const qCircleB = document.getElementById('q-circle-b');
+const qLine = document.getElementById('q-line');
+const qCount = document.getElementById('q-count');
+const qPct = document.getElementById('q-pct');
+const qLog = document.getElementById('q-log');
+let qMatches = 0, qTotal = 0;
+
+// Esta funcion hace UNA medicion completa de la parte cuantica.
+async function quantumTrial(fast=false){
+  resetCircle(qCircleA);
+  resetCircle(qCircleB);
+  qLine.classList.remove('hidden'); // se muestra la linea punteada (entrelazados)
+
+  // Pausa antes de medir, para que se alcance a ver la linea punteada
+  await sleep(fast ? 60 : 500);
+
+  // ---- AQUI ESTA LO IMPORTANTE DE LA PARTE 2 ----
+  // Se genera UN SOLO numero aleatorio (no dos como en la parte clasica).
+  // Ese mismo numero se va a usar para pintar los DOS circulos.
+  const val = Math.random() < 0.5 ? 0 : 1;
+
+  // La linea desaparece: representa que el entrelazamiento "colapso"
+  // en el momento exacto de la medicion
+  qLine.classList.add('hidden');
+
+  // Los dos circulos se pintan con el MISMO valor, en el mismo instante,
+  // porque estas dos lineas se ejecutan una justo despues de la otra
+  // sin ninguna pausa entre ellas.
+  paintCircle(qCircleA, val);
+  paintCircle(qCircleB, val);
+
+  // Destello dorado en los dos circulos al mismo tiempo, para que se
+  // note visualmente el instante de la medicion
+  qCircleA.classList.add('flash');
+  qCircleB.classList.add('flash');
+  await sleep(fast ? 60 : 260);
+  qCircleA.classList.remove('flash');
+  qCircleB.classList.remove('flash');
+
+  // Como los dos circulos SIEMPRE tienen el mismo valor, aqui siempre
+  // se suma como coincidencia (el porcentaje siempre da 100%)
+  qTotal++;
+  qMatches++;
+  qCount.textContent = `${qMatches} / ${qTotal}`;
+  qPct.textContent = Math.round((qMatches/qTotal)*100) + '%';
+
+  const dot = document.createElement('span');
+  dot.className = 'ok';
+  dot.textContent = 'S';
+  qLog.appendChild(dot);
+}
+
+document.getElementById('q-single').addEventListener('click', async ()=>{
+  setButtonsDisabled('q', true);
+  await quantumTrial();
+  setButtonsDisabled('q', false);
+});
+
+async function runQuantumTrials(n, fast){
+  setButtonsDisabled('q', true);
+  for(let i=0;i<n;i++){
+    await quantumTrial(fast);
+    await sleep(fast ? 15 : 150);
+  }
+  setButtonsDisabled('q', false);
+}
+
+document.getElementById('q-run20').addEventListener('click', ()=> runQuantumTrials(20, false));
+document.getElementById('q-run100').addEventListener('click', ()=> runQuantumTrials(100, true));
+document.getElementById('q-run300').addEventListener('click', ()=> runQuantumTrials(300, true));
+
+document.getElementById('q-reset').addEventListener('click', ()=>{
+  qMatches = 0; qTotal = 0;
+  qCount.textContent = '0 / 0';
+  qPct.textContent = '-';
+  qLog.innerHTML = '';
+  resetCircle(qCircleA);
+  resetCircle(qCircleB);
+  qLine.classList.remove('hidden');
+});
+</script>
+</body>
+</html>
